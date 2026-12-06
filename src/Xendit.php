@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Sunrice\CommerceXendit;
 
+use Carbon\CarbonInterface;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use RuntimeException;
@@ -261,7 +262,7 @@ class Xendit extends GatewayMethod implements SupportsCancel, SupportsRefunds
      * @param  array<string, mixed>  $data
      * @param  array<string, mixed>  $raw
      */
-    protected function paid(array $data, ?Payment $payment, string $reference, ?\Carbon\CarbonInterface $at, array $raw): ?PaymentResult
+    protected function paid(array $data, ?Payment $payment, string $reference, ?CarbonInterface $at, array $raw): ?PaymentResult
     {
         $currency = strtoupper((string) ($data['currency'] ?? $this->currency()));
         $amount = (float) ($data['paid_amount'] ?? $data['amount'] ?? 0);

@@ -1,0 +1,21 @@
+{
+  "id": "579c8d61f23fa4ca35e52da4",
+  "external_id": "",
+  "user_id": "5781d19b2e2385880609791c",
+  "is_high": false,
+  "payment_method": "EWALLET",
+  "status": "PAID",
+  "merchant_name": "Furnishop",
+  "amount": 60000,
+  "paid_amount": 60000,
+  "paid_at": "2026-12-06T03:15:00.000Z",
+  "payer_email": "rina@example.com",
+  "description": "Pembayaran pesanan",
+  "updated": "2026-12-06T03:15:01.000Z",
+  "created": "2026-12-06T03:00:00.000Z",
+  "currency": "IDR",
+  "payment_channel": "OVO",
+  "ewallet_type": "OVO",
+  "payment_method_id": "pm-8a1b5f2e-9c2c-4f3a-a1b3-7b6f2a4e9d10",
+  "payment_id": "ewc_3c8b0b8a-2b5c-4b1d-9f2a-1c2d3e4f5a6b"
+}

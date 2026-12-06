@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+## 0.2.0 (2026-12-06)
+
+Needs Sunrice Commerce 0.6 (`sunrice/commerce` `^0.6`, Sunrice 0.8). Update with
+`composer require sunrice/commerce-xendit:^0.2 -W`. No migration. Store owners: see
+[docs/setup.md](docs/setup.md) for keys, the webhook URL and the go-live checklist.
+
+- **Breaking**: no Xendit SDK. `XenditSdkClient` and `xendit/xendit-php` (and its Guzzle 7 pin) are
+  gone; `XenditHttpClient` is bound instead, with connect/total timeouts and retries.
+  `XenditClient` gains `expireInvoice()` and `refund()`.
+- **Mode and invoice checks**: callbacks must carry the token of the payment's own mode and name the
+  payment's invoice; a test payment can never pay a live order.
+- **Mismatches** (partial or over payment, another currency) are noted on the timeline and answered
+  `200` (ignored), never recorded as paid.
+- **Expiring invoices**: when Commerce cancels or expires a Xendit payment, a queued job expires the
+  invoice at Xendit (`SupportsCancel`).
+- **No duplicate invoices** after a lost answer: the invoice is looked up by `external_id` first.
+- **Refunds from the admin** through Xendit's Refund API for e-wallets, cards, QRIS and direct debit;
+  virtual accounts and retail outlets are refused with a clear message.
+- **Failover**: 3 failed invoices within 5 minutes take Xendit off checkout for 5 minutes.
+- **Health check** "Xendit payments" (Not configured / switched on without keys / test mode in
+  production / down); the settings form starts with the same status line.
+- Callback data kept on the payment is a whitelist.
+- Docs: [docs/setup.md](docs/setup.md); tests with `Http::fake()` and Xendit's documented payloads.
+
 ## 0.1.3 (2026-11-21)
 
 Works with Sunrice Commerce 0.4 (and Sunrice 0.8) as well as 0.1 to 0.3 (`sunrice/commerce`

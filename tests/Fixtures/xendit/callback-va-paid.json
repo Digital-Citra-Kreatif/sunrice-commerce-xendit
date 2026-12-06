@@ -1,0 +1,22 @@
+{
+  "id": "579c8d61f23fa4ca35e52da4",
+  "external_id": "",
+  "user_id": "5781d19b2e2385880609791c",
+  "is_high": false,
+  "payment_method": "BANK_TRANSFER",
+  "status": "PAID",
+  "merchant_name": "Furnishop",
+  "amount": 60000,
+  "paid_amount": 60000,
+  "bank_code": "BCA",
+  "paid_at": "2026-12-06T03:15:00.000Z",
+  "payer_email": "rina@example.com",
+  "description": "Pembayaran pesanan",
+  "adjusted_received_amount": 55500,
+  "fees_paid_amount": 0,
+  "updated": "2026-12-06T03:15:01.000Z",
+  "created": "2026-12-06T03:00:00.000Z",
+  "currency": "IDR",
+  "payment_channel": "BCA",
+  "payment_destination": "880812345678"
+}

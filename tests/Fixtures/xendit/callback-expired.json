@@ -1,0 +1,13 @@
+{
+  "id": "579c8d61f23fa4ca35e52da4",
+  "external_id": "",
+  "user_id": "5781d19b2e2385880609791c",
+  "status": "EXPIRED",
+  "merchant_name": "Furnishop",
+  "amount": 60000,
+  "payer_email": "rina@example.com",
+  "description": "Pembayaran pesanan",
+  "updated": "2026-12-07T03:00:00.000Z",
+  "created": "2026-12-06T03:00:00.000Z",
+  "currency": "IDR"
+}
