@@ -194,7 +194,7 @@ it('refunds an e-wallet payment through Xendit with an idempotency key, and refu
     $va = xndPlace2();
     xndCallback('callback-va-paid', $va->payments()->sole()->reference)->assertOk();
     expect(fn () => app(RecordRefund::class)->handle($va->fresh(), 10000, [], 'Returned', false, Actor::system(), viaGateway: true))
-        ->toThrow(ValidationException::class, 'Xendit can\'t refund bank transfer payments');
+        ->toThrow(ValidationException::class, 'Xendit tidak bisa mengembalikan dana pembayaran bank transfer');
 });
 
 it('takes over an invoice Xendit made when its answer was lost, instead of opening a second one', function () {
@@ -255,4 +255,12 @@ it('reports "Not configured" until both keys are set', function () {
     actingAsUserWith(['commerce.settings.payments']);
     expect(json_encode($this->get('/admin/commerce/settings/payments/xendit')->assertOk()->viewData('page')))
         ->toContain('Not configured')->toContain('XENDIT_SANDBOX_CALLBACK_TOKEN')->not->toContain(XND_KEY);
+});
+
+it('says its status in the panel\'s language', function () {
+    config(['commerce-xendit.sandbox_secret_key' => null]);
+    app()->forgetScopedInstances();
+    app()->setLocale('id');
+
+    expect(app(PaymentManager::class)->get('xendit')->statusLine())->toStartWith('Belum dikonfigurasi: tambahkan');
 });

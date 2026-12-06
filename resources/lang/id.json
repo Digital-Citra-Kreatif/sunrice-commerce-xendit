@@ -1,0 +1,8 @@
+{
+    "Not configured: add :keys to .env. Until then checkout doesn't offer Xendit.": "Belum dikonfigurasi: tambahkan :keys ke .env. Sampai saat itu checkout tidak menawarkan Xendit.",
+    "Configured (:mode), but Xendit failed several times: checkout offers the other methods until :time.": "Sudah dikonfigurasi (:mode), tetapi Xendit beberapa kali gagal: checkout menawarkan metode lain sampai :time.",
+    "Configured (:mode).": "Sudah dikonfigurasi (:mode).",
+    "live": "live",
+    "sandbox": "sandbox",
+    "Xendit can't refund :channel payments. Transfer the money back yourself and record it as a manual refund.": "Xendit tidak bisa mengembalikan dana pembayaran :channel. Transfer kembali uangnya sendiri, lalu catat sebagai pengembalian dana manual."
+}

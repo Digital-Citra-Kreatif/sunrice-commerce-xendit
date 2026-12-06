@@ -35,6 +35,8 @@ class XenditServiceProvider extends PackageServiceProvider
 
     public function packageBooted(): void
     {
+        // The settings form's status line and refund messages in the panel's language (Indonesian ships).
+        $this->loadJsonTranslationsFrom(__DIR__.'/../resources/lang');
         Commerce::registerFeature(new Feature('xendit', 'payments', 'Xendit', 'Virtual accounts, e-wallets, QRIS and cards on a Xendit invoice. Needs XENDIT_SECRET_KEY and XENDIT_CALLBACK_TOKEN.', ['payments'], ['shop', 'quote'], default: false));
         Commerce::registerPaymentMethod(Xendit::class);
         Commerce::registerHealthCheck(XenditHealthCheck::class);
