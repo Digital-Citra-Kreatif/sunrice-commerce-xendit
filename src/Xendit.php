@@ -5,23 +5,39 @@ declare(strict_types=1);
 namespace Sunrice\CommerceXendit;
 
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
+use RuntimeException;
 use Sunrice\Commerce\Orders\Models\Order;
+use Sunrice\Commerce\Payments\Contracts\SupportsCancel;
+use Sunrice\Commerce\Payments\Contracts\SupportsRefunds;
 use Sunrice\Commerce\Payments\InvalidWebhook;
 use Sunrice\Commerce\Payments\Methods\GatewayMethod;
 use Sunrice\Commerce\Payments\Models\Payment;
+use Sunrice\Commerce\Payments\PaymentContext;
 use Sunrice\Commerce\Payments\PaymentResult;
+use Sunrice\Commerce\Payments\RefundResult;
 use Sunrice\Commerce\Payments\WebhookEvent;
 use Sunrice\CommerceXendit\Gateways\XenditClient;
+use Throwable;
 
 /**
  * Xendit Invoice (redirect): virtual accounts, e-wallets, QRIS, cards and
- * retail outlets on Xendit's invoice page. Invoice webhooks carry the
- * account's callback verification token in x-callback-token. Keys come
- * from XENDIT_SECRET_KEY and XENDIT_CALLBACK_TOKEN (or their XENDIT_SANDBOX_
+ * retail outlets on Xendit's invoice page. Invoice callbacks carry the
+ * account's callback verification token in x-callback-token, checked
+ * against the token of the mode the payment was made in. Keys come from
+ * XENDIT_SECRET_KEY and XENDIT_CALLBACK_TOKEN (or their XENDIT_SANDBOX_
  * versions in sandbox mode).
+ *
+ * On top of Commerce's safety nets: another mode, currency or amount is
+ * never recorded as paid; an invoice Commerce closes is expired at Xendit
+ * (ExpireInvoice); repeated failures take the method off checkout for a
+ * while (Outage).
  */
-class Xendit extends GatewayMethod
+class Xendit extends GatewayMethod implements SupportsCancel, SupportsRefunds
 {
+    /** Invoice payment methods Xendit's Refund API can refund. */
+    public const REFUNDABLE = ['EWALLET', 'CREDIT_CARD', 'QR_CODE', 'DIRECT_DEBIT'];
+
     public function __construct(protected XenditClient $client) {}
 
     public static function key(): string
@@ -41,10 +57,32 @@ class Xendit extends GatewayMethod
 
     public function settingsSchema(): array
     {
-        return $this->gatewayFields([
+        $fields = $this->gatewayFields([
             'sandbox' => ['commerce-xendit.sandbox_secret_key' => 'XENDIT_SANDBOX_SECRET_KEY', 'commerce-xendit.sandbox_callback_token' => 'XENDIT_SANDBOX_CALLBACK_TOKEN'],
             'live' => ['commerce-xendit.secret_key' => 'XENDIT_SECRET_KEY', 'commerce-xendit.callback_token' => 'XENDIT_CALLBACK_TOKEN'],
         ]);
+        $fields[0]['instructions'] = $this->statusLine().' '.($fields[0]['instructions'] ?? '');
+
+        return $fields;
+    }
+
+    /** One sentence for the settings form and the health check. */
+    public function statusLine(): string
+    {
+        $mode = $this->sandbox() ? __('sandbox') : __('live');
+        if (! $this->configured()) {
+            $missing = array_keys(array_filter([
+                ($this->sandbox() ? 'XENDIT_SANDBOX_SECRET_KEY' : 'XENDIT_SECRET_KEY') => $this->secretKey() === '',
+                ($this->sandbox() ? 'XENDIT_SANDBOX_CALLBACK_TOKEN' : 'XENDIT_CALLBACK_TOKEN') => $this->callbackToken() === '',
+            ]));
+
+            return __('Not configured: add :keys to .env. Until then checkout doesn\'t offer Xendit.', ['keys' => implode(' and ', $missing)]);
+        }
+        if (($until = app(Outage::class)->until()) !== null) {
+            return __('Configured (:mode), but Xendit failed several times: checkout offers the other methods until :time.', ['mode' => $mode, 'time' => commerce_date($until, 'j F Y H:i')]);
+        }
+
+        return __('Configured (:mode).', ['mode' => $mode]);
     }
 
     public function configured(): bool
@@ -52,19 +90,24 @@ class Xendit extends GatewayMethod
         return $this->secretKey() !== '' && $this->callbackToken() !== '' && $this->client->installed();
     }
 
+    public function isAvailable(PaymentContext $ctx): bool
+    {
+        return parent::isAvailable($ctx) && ! app(Outage::class)->down();
+    }
+
     protected function currencies(): array
     {
         return ['IDR', 'PHP', 'THB', 'VND', 'MYR'];
     }
 
-    protected function secretKey(): string
+    protected function secretKey(?bool $sandbox = null): string
     {
-        return (string) config($this->sandbox() ? 'commerce-xendit.sandbox_secret_key' : 'commerce-xendit.secret_key');
+        return trim((string) config(($sandbox ?? $this->sandbox()) ? 'commerce-xendit.sandbox_secret_key' : 'commerce-xendit.secret_key'));
     }
 
-    protected function callbackToken(): string
+    protected function callbackToken(?bool $sandbox = null): string
     {
-        return (string) config($this->sandbox() ? 'commerce-xendit.sandbox_callback_token' : 'commerce-xendit.callback_token');
+        return trim((string) config(($sandbox ?? $this->sandbox()) ? 'commerce-xendit.sandbox_callback_token' : 'commerce-xendit.callback_token'));
     }
 
     protected function createPayment(Order $order, Payment $payment, string $reference): array
@@ -80,7 +123,20 @@ class Xendit extends GatewayMethod
             'failure_redirect_url' => $return,
             'invoice_duration' => $payment->expires_at !== null && $payment->expires_at->isFuture() ? max(60, (int) now()->diffInSeconds($payment->expires_at)) : null,
         ], fn ($v) => $v !== null && $v !== '');
-        $invoice = $this->client->createInvoice($params, $this->secretKey());
+        try {
+            $invoice = $this->client->createInvoice($params, $this->secretKey());
+        } catch (Throwable $e) {
+            app(Outage::class)->failed();
+            logger()->warning('Xendit invoice failed', ['reference' => $reference, 'code' => $e->getCode(), 'error' => $e->getMessage()]);
+
+            throw $e;
+        }
+        if (! str_starts_with((string) ($invoice['invoice_url'] ?? ''), 'https://') || (string) ($invoice['id'] ?? '') === '') {
+            app(Outage::class)->failed();
+
+            throw new XenditException('Xendit returned no invoice page.', 502);
+        }
+        app(Outage::class)->recovered();
 
         return ['url' => (string) $invoice['invoice_url'], 'meta' => ['invoice_id' => (string) $invoice['id']]];
     }
@@ -95,9 +151,18 @@ class Xendit extends GatewayMethod
         if (! isset($data['id'], $data['external_id'], $data['status'])) {
             throw new InvalidWebhook('Not an invoice callback.');
         }
-        $result = $this->result($data, $this->paymentFor((string) $data['external_id']));
+        $payment = $this->paymentFor((string) $data['external_id']);
+        if ($payment !== null && isset($payment->meta['sandbox']) && (bool) $payment->meta['sandbox'] !== $this->sandbox()) {
+            throw new InvalidWebhook('The payment was made in Xendit\'s '.($payment->meta['sandbox'] ? 'test' : 'live').' mode.');
+        }
+        // Another invoice than the one this payment opened (a replay from elsewhere on the account).
+        if ($payment !== null && isset($payment->meta['invoice_id']) && $payment->meta['invoice_id'] !== (string) $data['id']) {
+            throw new InvalidWebhook('The callback is for another invoice than the payment\'s.');
+        }
+        $result = $this->result($data, $payment);
         if ($result === null) {
-            throw new InvalidWebhook('The paid amount does not match the payment.');
+            // Noted on the order's timeline; answered 200 so Xendit stops resending it. Staff decide.
+            return new WebhookEvent($data['id'].':mismatch:'.hash('crc32b', (string) ($data['paid_amount'] ?? $data['amount'] ?? '').($data['currency'] ?? '')), (string) $data['external_id'], PaymentResult::pending((string) $data['external_id']));
         }
 
         // PAID and SETTLED are separate events; the second changes nothing.
@@ -111,11 +176,70 @@ class Xendit extends GatewayMethod
             return PaymentResult::pending($payment->reference);
         }
 
-        return $this->result($this->client->getInvoice($id, $this->secretKey()), $payment) ?? PaymentResult::pending($payment->reference);
+        return $this->result($this->client->getInvoice($id, $this->credentials($payment)), $payment) ?? PaymentResult::pending($payment->reference);
+    }
+
+    /** Expires the payment's invoice at Xendit: nothing to do once it's paid or gone. */
+    public function cancel(Payment $payment): void
+    {
+        $id = $payment->meta['invoice_id'] ?? null;
+        if (! is_string($id) || $id === '') {
+            return;
+        }
+        try {
+            $this->client->expireInvoice($id, $this->credentials($payment));
+        } catch (XenditException $e) {
+            if ($e->unavailable()) {
+                throw $e;   // the job tries again
+            }
+            logger()->info('Xendit did not expire an invoice', ['invoice' => $id, 'code' => $e->errorCode ?? $e->getCode()]);
+        }
     }
 
     /**
-     * Maps an invoice callback or invoice (null: paid, but not the payment's amount).
+     * Refunds through Xendit's Refund API for e-wallet, card, QRIS and direct
+     * debit payments. Virtual accounts and retail outlets can't be refunded by
+     * Xendit: the refund is refused with a clear message, and staff transfer
+     * the money back and record a manual refund. Xendit finishes refunds
+     * asynchronously; a refund it later fails shows in its dashboard.
+     */
+    public function refund(Payment $payment, int $amount, string $reason): RefundResult
+    {
+        $invoice = $payment->meta['invoice_id'] ?? null;
+        if (! is_string($invoice) || $invoice === '') {
+            return new RefundResult(false, null, 'This payment has no Xendit invoice.');
+        }
+        $channel = strtoupper((string) ($payment->meta['last_result']['payment_method'] ?? ''));
+        if ($channel !== '' && ! in_array($channel, self::REFUNDABLE, true)) {
+            return new RefundResult(false, null, __('Xendit can\'t refund :channel payments. Transfer the money back yourself and record it as a manual refund.', ['channel' => strtolower(str_replace('_', ' ', $channel))]));
+        }
+        try {
+            $refund = $this->client->refund([
+                'invoice_id' => $invoice, 'amount' => $this->toGateway($amount), 'currency' => strtoupper((string) ($payment->currency ?: $this->currency())),
+                'reason' => 'REQUESTED_BY_CUSTOMER',
+            ], 'sr'.substr(hash('sha256', $payment->id.':'.$payment->refunded_amount.':'.$amount), 0, 30), $this->credentials($payment));
+        } catch (XenditException $e) {
+            logger()->warning('Xendit refund refused', ['invoice' => $invoice, 'code' => $e->errorCode ?? $e->getCode(), 'error' => $e->getMessage()]);
+
+            return new RefundResult(false, null, $e->unavailable() ? 'Xendit could not be reached. Try the refund again in a few minutes.' : $e->getMessage());
+        }
+        if (strtoupper((string) ($refund['status'] ?? '')) === 'FAILED') {
+            return new RefundResult(false, (string) ($refund['id'] ?? ''), 'Xendit refused the refund ('.((string) ($refund['failure_code'] ?? 'no reason given')).').');
+        }
+
+        return new RefundResult(true, (string) ($refund['id'] ?? ''), null, Arr::only($refund, ['id', 'status', 'amount', 'currency', 'channel_code', 'reason']));
+    }
+
+    /** The secret key of the mode the payment was made in. */
+    protected function credentials(Payment $payment): string
+    {
+        $sandbox = (bool) ($payment->meta['sandbox'] ?? $this->sandbox());
+
+        return $this->secretKey($sandbox) ?: throw new RuntimeException('Xendit has no secret key for this payment\'s mode ('.($sandbox ? 'XENDIT_SANDBOX_SECRET_KEY' : 'XENDIT_SECRET_KEY').').');
+    }
+
+    /**
+     * Maps an invoice callback or invoice (null: paid, but not the payment's amount or currency).
      *
      * @param  array<string, mixed>  $data
      */
@@ -123,11 +247,30 @@ class Xendit extends GatewayMethod
     {
         $reference = (string) ($data['external_id'] ?? $payment?->reference);
         $at = $this->time($data['paid_at'] ?? $data['updated'] ?? null);
+        $raw = Arr::only($data, ['id', 'status', 'amount', 'paid_amount', 'currency', 'paid_at', 'payment_method', 'payment_channel', 'bank_code',
+            'payment_destination', 'ewallet_type', 'retail_outlet_name', 'adjusted_received_amount', 'fees_paid_amount']);
 
-        return match (strtoupper((string) $data['status'])) {
-            'PAID', 'SETTLED' => $this->paidResult($payment, (float) ($data['paid_amount'] ?? $data['amount'] ?? 0), $reference, $at, $data),
-            'EXPIRED' => new PaymentResult('expired', null, $reference, $at, $data),
+        return match (strtoupper((string) ($data['status'] ?? ''))) {
+            'PAID', 'SETTLED' => $this->paid($data, $payment, $reference, $at, $raw),
+            'EXPIRED' => new PaymentResult('expired', null, $reference, $at, $raw),
             default => PaymentResult::pending($reference),
         };
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @param  array<string, mixed>  $raw
+     */
+    protected function paid(array $data, ?Payment $payment, string $reference, ?\Carbon\CarbonInterface $at, array $raw): ?PaymentResult
+    {
+        $currency = strtoupper((string) ($data['currency'] ?? $this->currency()));
+        $amount = (float) ($data['paid_amount'] ?? $data['amount'] ?? 0);
+        if ($payment !== null && $currency !== strtoupper((string) ($payment->currency ?: $this->currency()))) {
+            $this->noteMismatch($payment, $this->fromGateway($amount), $reference.' '.$currency);
+
+            return null;
+        }
+
+        return $this->paidResult($payment, $amount, $reference, $at, $raw);
     }
 }

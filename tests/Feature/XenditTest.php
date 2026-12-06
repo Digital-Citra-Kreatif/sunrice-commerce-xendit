@@ -53,6 +53,24 @@ beforeEach(function () {
         {
             return $this->invoices[$id];
         }
+
+        public array $expired = [];
+
+        public function expireInvoice(string $id, string $secretKey): array
+        {
+            $this->expired[] = $id;
+
+            return [...$this->invoices[$id], 'status' => 'EXPIRED'];
+        }
+
+        public array $refunds = [];
+
+        public function refund(array $params, string $idempotencyKey, string $secretKey): array
+        {
+            $this->refunds[] = [$params, $idempotencyKey];
+
+            return ['id' => 'rfd-1', 'status' => 'PENDING', 'amount' => $params['amount'], 'currency' => $params['currency']];
+        }
     };
     app()->instance(XenditClient::class, $this->xendit);
     app()->forgetScopedInstances();
@@ -126,10 +144,11 @@ it('refuses a wrong or missing token and a different amount', function () {
 
     xenditCallback($order, ['status' => 'PAID'], 'nope')->assertStatus(400);
     test()->postJson('/commerce/webhooks/xendit', ['id' => 'inv-1', 'status' => 'PAID'])->assertStatus(400);
-    xenditCallback($order, ['status' => 'PAID', 'paid_amount' => 10000])->assertStatus(400);
+    // A different amount comes with the right token: answered (Xendit stops resending), never recorded as paid.
+    xenditCallback($order, ['status' => 'PAID', 'paid_amount' => 10000])->assertOk();
 
     expect($order->fresh()->payment_status)->toBe('unpaid')
-        ->and(WebhookCall::query()->pluck('status')->unique()->all())->toBe(['failed']);
+        ->and(WebhookCall::query()->orderBy('id')->pluck('status')->all())->toBe(['failed', 'failed', 'ignored']);
 });
 
 it('keeps PENDING pending and maps EXPIRED to a cancelled order', function () {
@@ -172,7 +191,8 @@ it('charges a deposit at checkout and the balance on its own invoice', function 
         ->and($this->xendit->created[1][0])->toMatchArray(['external_id' => $balance->reference, 'amount' => 42000]);
 
     // The deposit's amount on the balance's invoice isn't the balance.
-    xenditCallback($order, ['id' => 'inv-2', 'external_id' => $balance->reference, 'status' => 'PAID', 'amount' => 42000, 'paid_amount' => 18000])->assertStatus(400);
+    xenditCallback($order, ['id' => 'inv-2', 'external_id' => $balance->reference, 'status' => 'PAID', 'amount' => 42000, 'paid_amount' => 18000])->assertOk();
+    expect($balance->fresh()->status)->toBe('pending');
     xenditCallback($order, ['id' => 'inv-2', 'external_id' => $balance->reference, 'status' => 'PAID', 'amount' => 42000, 'paid_amount' => 42000])->assertOk();
     $order->refresh();
     expect([$order->status, $order->payment_status, $order->paid_total])->toBe(['processing', 'paid', 60000]);
