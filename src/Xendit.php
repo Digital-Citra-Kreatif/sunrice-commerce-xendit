@@ -63,6 +63,8 @@ class Xendit extends GatewayMethod implements SupportsCancel, SupportsRefunds
             'live' => ['commerce-xendit.secret_key' => 'XENDIT_SECRET_KEY', 'commerce-xendit.callback_token' => 'XENDIT_CALLBACK_TOKEN'],
         ]);
         $fields[0]['instructions'] = $this->statusLine().' '.($fields[0]['instructions'] ?? '');
+        // The method runs in sandbox until it is switched off: the form must show that, not an "off" switch.
+        $fields[0]['config'] = [...(array) ($fields[0]['config'] ?? []), 'default' => true];
 
         return $fields;
     }
