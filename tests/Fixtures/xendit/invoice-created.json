@@ -1,0 +1,23 @@
+{
+  "id": "579c8d61f23fa4ca35e52da4",
+  "external_id": "",
+  "user_id": "5781d19b2e2385880609791c",
+  "status": "PENDING",
+  "merchant_name": "Furnishop",
+  "merchant_profile_picture_url": "https://xnd-companies.s3.amazonaws.com/prod/1493610897264_473.png",
+  "amount": 60000,
+  "payer_email": "rina@example.com",
+  "description": "Pembayaran pesanan",
+  "expiry_date": "2026-12-07T03:00:00.000Z",
+  "invoice_url": "https://checkout-staging.xendit.co/web/579c8d61f23fa4ca35e52da4",
+  "available_banks": [
+    { "bank_code": "BCA", "collection_type": "POOL", "transfer_amount": 60000, "bank_branch": "Virtual Account", "account_holder_name": "FURNISHOP", "identity_amount": 0 }
+  ],
+  "available_retail_outlets": [{ "retail_outlet_name": "ALFAMART" }],
+  "available_ewallets": [{ "ewallet_type": "OVO" }],
+  "should_exclude_credit_card": false,
+  "should_send_email": false,
+  "created": "2026-12-06T03:00:00.000Z",
+  "updated": "2026-12-06T03:00:00.000Z",
+  "currency": "IDR"
+}

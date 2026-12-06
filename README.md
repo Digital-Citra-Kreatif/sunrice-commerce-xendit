@@ -27,12 +27,12 @@ outlet, and comes back to the order. Currencies: IDR, PHP, THB, VND and MYR.
 composer require sunrice/commerce-xendit
 ```
 
-Requirements: PHP 8.4+, Laravel 13, Sunrice Commerce 0.1, 0.2, 0.3 or 0.4 (`sunrice/commerce`, which Composer
-installs with it). The provider is discovered automatically.
+Requirements: PHP 8.4+, Laravel 13, Sunrice Commerce 0.6 (`sunrice/commerce` `^0.6`, on Sunrice
+0.8). The provider is discovered automatically. No SDK: the package calls Xendit's API with
+Laravel's HTTP client (so no Guzzle 7 pin any more).
 
-The package uses Xendit's SDK, `xendit/xendit-php` 7.x, which needs **Guzzle 7**
-(`guzzlehttp/guzzle` ^7.3). Laravel 13 takes Guzzle 7 or 8, so Composer installs Guzzle 7; an
-application that requires Guzzle 8 itself can't install this package until the SDK allows it.
+**Setting it up for a store (test keys, the URL to paste in Xendit's dashboard, the go-live
+checklist): [docs/setup.md](docs/setup.md).**
 
 To change the config file, `config/commerce-xendit.php` (key `commerce-xendit`; it only reads
 `.env`):
@@ -109,11 +109,23 @@ Switch Sandbox off once the live keys and the live webhook are set.
   and the return URL for success and failure. Its URL and id are stored on the payment; paying
   again reuses them, and the order page and the "order received" email link to it while the
   payment is pending.
-- Webhooks must carry the verification token in `x-callback-token`. A wrong or missing token, or a
-  paid amount that isn't the payment's, answers `400` (logged `failed`).
+- Webhooks must carry the verification token of the payment's own mode in `x-callback-token`, and
+  name the invoice the payment opened. A wrong or missing token, the other mode's token, a payment
+  made in the other mode, or another invoice id answers `400` (logged `failed`).
+- A verified callback whose paid amount (`paid_amount`) or currency isn't the payment's (partial or
+  over payment) is never recorded as paid: the timeline notes both amounts once, and the call answers
+  `200` (logged `ignored`) so Xendit stops resending it.
+- Commerce ignores what can't move a payment forward: `SETTLED` after `PAID`, or a late `EXPIRED`,
+  change nothing; `PAID` after the order expired is recorded as "paid after cancellation" and staff
+  are emailed to refund or reinstate it.
+- When Commerce closes a payment (cancelled order, deadline, another method on the pay page) a queued
+  job expires the invoice at Xendit (`POST /invoices/{id}/expire!`).
+- Creating an invoice whose answer was lost (timeout) looks the invoice up by `external_id` before
+  trying again, so there is never a second invoice to pay. Repeated failures take the method off
+  checkout for a while ([failover](docs/setup.md#failover)).
 - The event id is the invoice id with the status, so a repeated callback is a duplicate.
 - On the customer's return, and once before the deadline, the method reads the invoice
-  (`getInvoiceById`) rather than trusting the query string.
+  (`GET /v2/invoices/{id}`) rather than trusting the query string.
 
 ## Statuses
 
@@ -148,14 +160,18 @@ Partially paid.
 
 ## Refunds
 
-Xendit doesn't report invoice refunds to the store, so a refund made in the Xendit dashboard doesn't
-reach the order. Record it yourself: **Refund** on the order page, with the amount (and the items to
-restock). The method doesn't send refunds to Xendit.
+- **From the store's admin** (order → Refund, through the payment provider): e-wallet, card, QRIS and
+  direct-debit payments are refunded with Xendit's Refund API (`POST /refunds` with the invoice id and
+  an idempotency key). Virtual accounts and retail outlets can't be refunded by Xendit: the refund is
+  refused with that message and staff transfer the money back and record a manual refund. Xendit
+  finishes refunds asynchronously; one it fails later shows in its dashboard.
+- **From the Xendit dashboard**: Xendit doesn't report invoice refunds to this webhook, so record it
+  yourself as a manual refund on the order page.
 
 ## Troubleshooting
 
 Commerce stores every call to `/commerce/webhooks/xendit` in the `commerce_webhook_calls` table
-(kept 30 days, `commerce.webhooks.keep_days`). The admin has no page for it, so query it:
+(kept 90 days, `commerce.webhooks.keep_calls_days`). The admin has no page for it, so query it:
 
 ```sql
 SELECT received_at, status, error, event_id, payment_id
@@ -177,9 +193,9 @@ If a payment doesn't update:
   `XENDIT_CALLBACK_TOKEN`) in `.env` belongs to the other mode, or the method's **Sandbox** switch
   doesn't match the dashboard you're paying in. After editing `.env`, clear the config cache
   (`php artisan config:clear`).
-- **`failed`, amount**: Xendit reported a different amount from the payment's, and the payment stays
-  unpaid. Check the transaction in the dashboard, then mark the order paid by hand if the money
-  arrived.
+- **`ignored` with a timeline note about the amount**: Xendit reported a different amount or
+  currency from the payment's, and the payment stays unpaid. Check the transaction in the dashboard,
+  then mark the order paid by hand if the money arrived.
 - **`ignored`, unknown reference**: the notification is for a transaction this store didn't create
   (another site on the same Xendit account, or a dashboard test).
 - **No change after the customer paid**: wait for the notification or the scheduler's check (see
@@ -187,14 +203,16 @@ If a payment doesn't update:
 
 ## Testing your own code
 
-The SDK calls go through `Sunrice\CommerceXendit\Gateways\XenditClient` (bound to `XenditSdkClient` with
-`bindIf`). Bind your own to test without the network:
+The calls go through `Sunrice\CommerceXendit\Gateways\XenditClient` (bound to `XenditHttpClient`
+with `bindIf`), so `Http::fake()` works; or bind your own to test without the network:
 
 ```php
 app()->instance(XenditClient::class, new FakeXenditClient);
 ```
 
-This package's tests (`tests/Feature/XenditTest.php`) do exactly that.
+This package's tests do both: `tests/Feature/XenditTest.php` with a fake client,
+`tests/Feature/ProductionTest.php` with `Http::fake()` and Xendit's documented payloads
+(`tests/Fixtures/xendit`).
 
 ## Development
 

@@ -8,7 +8,7 @@ use Sunrice\Commerce\Features\Actions\ToggleFeature;
 use Sunrice\Commerce\Features\FeatureRegistry;
 use Sunrice\Commerce\Payments\PaymentRegistry;
 use Sunrice\CommerceXendit\Gateways\XenditClient;
-use Sunrice\CommerceXendit\Gateways\XenditSdkClient;
+use Sunrice\CommerceXendit\Gateways\XenditHttpClient;
 use Sunrice\CommerceXendit\Xendit;
 use Sunrice\CommerceXendit\XenditServiceProvider;
 
@@ -34,9 +34,9 @@ it('registers the method under the key of its webhook', function () {
         ->and(route('commerce.webhooks', ['method' => 'xendit']))->toEndWith('/commerce/webhooks/xendit');
 });
 
-it('reads its keys from commerce-xendit.* and calls the SDK unless swapped', function () {
-    expect(array_keys(config('commerce-xendit')))->toBe(['secret_key', 'callback_token', 'sandbox_secret_key', 'sandbox_callback_token'])
-        ->and(app(XenditClient::class))->toBeInstanceOf(XenditSdkClient::class)
+it('reads its keys from commerce-xendit.* and calls the API over HTTP unless swapped', function () {
+    expect(array_keys(config('commerce-xendit')))->toBe(['secret_key', 'callback_token', 'sandbox_secret_key', 'sandbox_callback_token', 'http', 'failover'])
+        ->and(app(XenditClient::class))->toBeInstanceOf(XenditHttpClient::class)
         ->and(app(XenditClient::class)->installed())->toBeTrue();
 });
 

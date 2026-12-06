@@ -1,0 +1,17 @@
+{
+  "id": "rfd-6f4a23a2-2b57-4b3c-9b9a-6b6e8f2c7f31",
+  "payment_request_id": "pr-1fdaf346-dd2e-4b6c-b938-124c7167a822",
+  "invoice_id": "579c8d61f23fa4ca35e52da4",
+  "amount": 20000,
+  "payment_method_type": "EWALLET",
+  "channel_code": "OVO",
+  "currency": "IDR",
+  "status": "PENDING",
+  "reason": "REQUESTED_BY_CUSTOMER",
+  "reference_id": "",
+  "failure_code": null,
+  "refund_fee_amount": null,
+  "created": "2026-12-06T05:00:00.000Z",
+  "updated": "2026-12-06T05:00:00.000Z",
+  "metadata": null
+}
