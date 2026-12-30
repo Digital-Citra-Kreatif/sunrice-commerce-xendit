@@ -66,8 +66,8 @@ XENDIT_CALLBACK_TOKEN=…
 | `commerce-xendit.sandbox_secret_key` | `env('XENDIT_SANDBOX_SECRET_KEY')` | Test secret key |
 | `commerce-xendit.sandbox_callback_token` | `env('XENDIT_SANDBOX_CALLBACK_TOKEN')` | Test webhook verification token |
 
-Keys stay in `.env`, never in the store settings: the settings form says which are set, never
-their values.
+Keys stay in `.env`, never in the store settings: the settings form says only whether
+Xendit is connected.
 
 The dashboard menu paths above were written from Xendit's documentation at the time and have not
 been checked against the live dashboard; Xendit renames menus from time to time. If a path doesn't
@@ -82,8 +82,8 @@ In the same Webhooks page, in test mode and again in live mode, set the **Invoic
 https://<your-store>/commerce/webhooks/xendit
 ```
 
-This is commerce's own webhook route for the method key `xendit`; the method's settings show the
-exact URL. The return URL needs no setting: each invoice sends the customer back to
+This is commerce's own webhook route for the method key `xendit`; replace
+`<your-store>` with the store's domain. The return URL needs no setting: each invoice sends the customer back to
 `/order/{key}/payment/return`.
 
 ## Switching it on

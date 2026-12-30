@@ -58,39 +58,37 @@ class Xendit extends GatewayMethod implements SupportsCancel, SupportsRefunds
 
     public function settingsSchema(): array
     {
-        $fields = $this->gatewayFields([
-            'sandbox' => ['commerce-xendit.sandbox_secret_key' => 'XENDIT_SANDBOX_SECRET_KEY', 'commerce-xendit.sandbox_callback_token' => 'XENDIT_SANDBOX_CALLBACK_TOKEN'],
-            'live' => ['commerce-xendit.secret_key' => 'XENDIT_SECRET_KEY', 'commerce-xendit.callback_token' => 'XENDIT_CALLBACK_TOKEN'],
-        ]);
-        $fields[0]['instructions'] = $this->statusLine().' '.($fields[0]['instructions'] ?? '');
+        $fields = $this->gatewayFields(['sandbox' => [], 'live' => []]);
+        // For staff: the names of the keys and the webhook address are in docs/setup.md.
+        $fields[0]['instructions'] = $this->statusLine().' '.__('On: payments are only tests and no money is charged. Off: customers pay real money.');
         // The method runs in sandbox until it is switched off: the form must show that, not an "off" switch.
         $fields[0]['config'] = [...(array) ($fields[0]['config'] ?? []), 'default' => true];
 
         return $fields;
     }
 
-    /** One sentence for the settings form and the health check. */
+    /** What the settings form says about the connection, in words for staff: connected or not, for tests or real payments, failing or not. */
     public function statusLine(): string
     {
-        $mode = $this->sandbox() ? __('sandbox') : __('live');
         if (! $this->configured()) {
-            $missing = array_keys(array_filter([
-                ($this->sandbox() ? 'XENDIT_SANDBOX_SECRET_KEY' : 'XENDIT_SECRET_KEY') => $this->secretKey() === '',
-                ($this->sandbox() ? 'XENDIT_SANDBOX_CALLBACK_TOKEN' : 'XENDIT_CALLBACK_TOKEN') => $this->callbackToken() === '',
-            ]));
-
-            return __('Not configured: add :keys to .env. Until then checkout doesn\'t offer Xendit.', ['keys' => implode(' and ', $missing)]);
+            return $this->sandbox()
+                ? __('Xendit isn\'t connected in test mode yet, so checkout doesn\'t offer it. Ask your developer to add the Xendit test keys.')
+                : __('Xendit isn\'t connected for real payments yet, so checkout doesn\'t offer it. Ask your developer to add the live Xendit keys.');
         }
         if (($until = app(Outage::class)->until()) !== null) {
-            return __('Configured (:mode), but Xendit failed several times: checkout offers the other methods until :time.', ['mode' => $mode, 'time' => commerce_date($until, 'j F Y H:i')]);
+            return __('Xendit failed several times, so checkout offers the other payment methods until :time.', ['time' => commerce_date($until, 'j F Y H:i')]);
+        }
+        if (! $this->sandbox()) {
+            return __('Xendit is connected for real payments.');
         }
 
-        return __('Configured (:mode).', ['mode' => $mode]);
+        return __('Xendit is connected in test mode.').($this->configured(false) ? '' : ' '.__('Real payments aren\'t connected yet: ask your developer to add the live Xendit keys before you switch this off.'));
     }
 
-    public function configured(): bool
+    /** The keys of a mode (null: the current one) are set. */
+    public function configured(?bool $sandbox = null): bool
     {
-        return $this->secretKey() !== '' && $this->callbackToken() !== '' && $this->client->installed();
+        return $this->secretKey($sandbox) !== '' && $this->callbackToken($sandbox) !== '' && $this->client->installed();
     }
 
     public function isAvailable(PaymentContext $ctx): bool

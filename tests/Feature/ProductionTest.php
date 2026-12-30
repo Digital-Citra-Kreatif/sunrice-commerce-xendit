@@ -234,7 +234,8 @@ it('fails over: while invoices keep failing checkout offers the next method, the
     // Each order stays open and unpaid with no invoice: nothing can be paid twice.
     expect(Order::query()->get()->map(fn (Order $o) => [$o->payment_status, $o->payments()->sole()->reference])->unique()->values()->all())->toBe([['unpaid', null]])
         ->and($offered())->toBe(['bank_transfer'])
-        ->and(app(XenditHealthCheck::class)->run()->status)->toBe('warning');
+        ->and(app(XenditHealthCheck::class)->run()->status)->toBe('warning')
+        ->and(app(PaymentManager::class)->get('xendit')->statusLine())->toStartWith('Xendit beberapa kali gagal, jadi checkout menawarkan metode pembayaran lain sampai ');
     Log::shouldHaveReceived('warning')->withArgs(fn ($message, $context = []) => ! str_contains($message.json_encode($context), XND_KEY));
 
     $this->travel(6)->minutes();
@@ -251,18 +252,40 @@ it('reports "Not configured" until both keys are set', function () {
     app()->forgetScopedInstances();
     expect(app(XenditHealthCheck::class)->run()->status)->toBe('warning')
         ->and(array_keys(app(PaymentManager::class)->available(new PaymentContext(60000))))->not->toContain('xendit');
-
-    actingAsUserWith(['commerce.settings.payments']);
-    expect(json_encode($this->get('/admin/commerce/settings/payments/xendit')->assertOk()->viewData('page')))
-        ->toContain('Not configured')->toContain('XENDIT_SANDBOX_CALLBACK_TOKEN')->not->toContain(XND_KEY);
 });
 
-it('says its status in the panel\'s language', function () {
-    config(['commerce-xendit.sandbox_secret_key' => null]);
+it('says on the form whether Xendit is connected, in the panel\'s language and without server variables, keys or the webhook address', function (string $locale, bool $sandbox, ?string $test, ?string $live, string $says) {
+    config(['commerce-xendit.sandbox_secret_key' => XND_KEY, 'commerce-xendit.sandbox_callback_token' => $test, 'commerce-xendit.secret_key' => 'live-secret', 'commerce-xendit.callback_token' => $live, 'sunrice-admin.locale' => $locale]);
+    app(StoreSettings::class)->saveSection('payments', ['methods' => ['xendit' => ['active' => true, 'sandbox' => $sandbox]]]);
     app()->forgetScopedInstances();
-    app()->setLocale('id');
+    actingAsUserWith(['commerce.settings.payments']);
 
-    expect(app(PaymentManager::class)->get('xendit')->statusLine())->toStartWith('Belum dikonfigurasi: tambahkan');
+    $form = $this->get('/admin/commerce/settings/payments/xendit')->assertOk()->viewData('page')['props']['form'];
+    $help = collect($form['fields'])->firstWhere('handle', 'sandbox')['instructions'];
+    $switch = $locale === 'id' ? 'Aktif: pembayaran hanya uji coba dan tidak ada uang yang ditagih. Nonaktif: pelanggan membayar dengan uang sungguhan.'
+        : 'On: payments are only tests and no money is charged. Off: customers pay real money.';
+
+    expect($help)->toBe("{$says} {$switch}")
+        ->and(json_encode($form))->not->toContain('XENDIT_', '.env', 'webhooks', 'key-of-');
+})->with([
+    'nothing set' => ['en', true, null, null, 'Xendit isn\'t connected in test mode yet, so checkout doesn\'t offer it. Ask your developer to add the Xendit test keys.'],
+    'test only' => ['en', true, 'key-of-test', null, 'Xendit is connected in test mode. Real payments aren\'t connected yet: ask your developer to add the live Xendit keys before you switch this off.'],
+    'both, in test mode' => ['en', true, 'key-of-test', 'key-of-live', 'Xendit is connected in test mode.'],
+    'live without its keys' => ['en', false, 'key-of-test', null, 'Xendit isn\'t connected for real payments yet, so checkout doesn\'t offer it. Ask your developer to add the live Xendit keys.'],
+    'live' => ['en', false, null, 'key-of-live', 'Xendit is connected for real payments.'],
+    'nothing set, Indonesian' => ['id', true, null, null, 'Xendit belum terhubung dalam mode uji, jadi belum muncul di checkout. Minta developer Anda memasang kunci uji Xendit.'],
+    'test only, Indonesian' => ['id', true, 'key-of-test', null, 'Xendit sudah terhubung dalam mode uji. Pembayaran sungguhan belum terhubung: minta developer Anda memasang kunci live Xendit sebelum mode ini dinonaktifkan.'],
+    'live, Indonesian' => ['id', false, null, 'key-of-live', 'Xendit sudah terhubung untuk pembayaran sungguhan.'],
+]);
+
+it('describes itself in Features in the panel\'s language, without server variables', function () {
+    config(['sunrice-admin.locale' => 'id']);
+    actingAsUserWith(['commerce.settings.features']);
+
+    $groups = $this->get('/admin/commerce/settings/features')->assertOk()->viewData('page')['props']['groups'];
+
+    expect(collect($groups)->pluck('features')->flatten(1)->firstWhere('key', 'xendit')['description'])
+        ->toBe('Pelanggan membayar dengan kartu, e-wallet, QRIS, atau virtual account di halaman pembayaran Xendit. Butuh akun Xendit.');
 });
 
 it('shows the sandbox switch on for a method never saved, as it runs', function () {

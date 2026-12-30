@@ -1,8 +1,8 @@
 # Xendit: setup, webhook and go-live
 
 A store-owner's checklist for `sunrice/commerce-xendit` 0.2: test mode first, then live. The
-README explains how the method works; this page is what to do, in order. On Furnishop, Xendit is
-the **backup** to Midtrans: same steps, placed second in the payment order.
+README explains how the method works; this page is what to do, in order. As a **backup** to
+Midtrans: same steps, placed second in the payment order.
 
 ## 1. Install (the developer)
 
@@ -40,8 +40,7 @@ invoice callbacks there):
 https://<your-store>/commerce/webhooks/xendit
 ```
 
-For Furnishop staging: `https://furnishop.stag.demo-ku.com/commerce/webhooks/xendit`. Use
-**Test and save**: Xendit's test call answers `200` (logged as an unknown reference, which is fine).
+Use **Test and save**: Xendit's test call answers `200` (logged as an unknown reference, which is fine).
 Only the Invoices webhook is needed; Fixed Virtual Account, e-wallet and refund webhooks stay empty
 (payments arrive through the invoice). The success/failure redirect needs no setting.
 
@@ -49,8 +48,7 @@ Only the Invoices webhook is needed; Fixed Virtual Account, e-wallet and refund 
 
 1. Admin → Settings → Store → **Features**: turn on **Xendit** (group Payments).
 2. Settings → Store → **Payments → Xendit**: switch it on, keep **Sandbox (test mode)** on, set the
-   title and instructions. The help text says "Configured (sandbox)" and which keys are set (never
-   their values).
+   title and instructions. The help text says "Xendit is connected in test mode."
 3. Settings → Store → Payments: order the methods. Midtrans first, Xendit second gives "Midtrans
    primary, Xendit backup"; shoppers see both, and only Xendit while Midtrans is down.
 
@@ -74,7 +72,8 @@ accounts and retail outlets; e-wallets use the test phone numbers in Xendit's do
       Webhook verification token in `.env` as `XENDIT_SECRET_KEY` and `XENDIT_CALLBACK_TOKEN`, then
       `php artisan config:cache`.
 - [ ] Live mode → Webhooks → Invoices paid = `https://<your-store>/commerce/webhooks/xendit`.
-- [ ] Settings → Store → Payments → Xendit: **Sandbox off**; the help text says "Configured (live)".
+- [ ] Settings → Store → Payments → Xendit: **Sandbox off**; the help text says
+      "Xendit is connected for real payments."
 - [ ] Scheduler (`* * * * * php artisan schedule:run`) and queue worker running.
 - [ ] One real small payment and its refund, end to end.
 - [ ] Health card / `php artisan commerce:doctor`: "Xendit payments: Live".
