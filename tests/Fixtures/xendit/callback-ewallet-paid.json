@@ -5,7 +5,7 @@
   "is_high": false,
   "payment_method": "EWALLET",
   "status": "PAID",
-  "merchant_name": "Furnishop",
+  "merchant_name": "Example Store",
   "amount": 60000,
   "paid_amount": 60000,
   "paid_at": "2026-12-06T03:15:00.000Z",

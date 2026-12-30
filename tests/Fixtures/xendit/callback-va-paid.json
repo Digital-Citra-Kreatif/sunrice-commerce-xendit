@@ -5,7 +5,7 @@
   "is_high": false,
   "payment_method": "BANK_TRANSFER",
   "status": "PAID",
-  "merchant_name": "Furnishop",
+  "merchant_name": "Example Store",
   "amount": 60000,
   "paid_amount": 60000,
   "bank_code": "BCA",
