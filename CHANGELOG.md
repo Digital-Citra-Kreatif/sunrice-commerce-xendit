@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **The settings form says in plain words whether Xendit is connected**, for tests or for real
+  payments, what the Sandbox switch does, and when real payments still need their keys before it is
+  switched off. The names of the keys and the webhook address are in [docs/setup.md](docs/setup.md).
+- The Xendit line in Features says what customers can pay with, also in Indonesian.
+
 ## 0.2.2 (2026-12-06)
 
 - The **Sandbox (test mode)** switch shows on for a method that was never saved, as it runs; it
